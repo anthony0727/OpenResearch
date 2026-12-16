@@ -139,8 +139,8 @@ export async function startOrx({ agent, outside, claude, codex, cursor, env: ext
     config: path.join(env.XDG_CONFIG_HOME, 'openresearch'),
     data: path.join(env.XDG_DATA_HOME, 'openresearch'),
     agentLog: env.ORX_E2E_AGENT_LOG,
-    async onboard(prefix = '', { harness: native }: { harness?: 'codex' | 'claude-code' | 'cursor' } = {}) {
-      const agent = { name: 'E2E Agent', executable: process.execPath, arguments: [FAKE_AGENT] }
+    async onboard(prefix = '', { harness: native, agentArguments = [] }: { harness?: 'codex' | 'claude-code' | 'cursor'; agentArguments?: string[] } = {}) {
+      const agent = { name: 'E2E Agent', executable: process.execPath, arguments: [FAKE_AGENT, ...agentArguments] }
       const harness = native ?? (await api<{ id: string }>(`${prefix}/api/harnesses/acp`, agent)).id
       let model: string | undefined
       await expect

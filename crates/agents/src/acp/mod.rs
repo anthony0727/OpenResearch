@@ -27,7 +27,7 @@ use crate::api::{
     OrxTools, PromptAnswer, SessionEvents, SessionRef, Steering, TurnInput, TurnSink, WirePart,
     WirePrompt,
 };
-use system::error::{anyhow, Result};
+use system::error::{anyhow, Context, Result};
 use system::usage::TokenUsage;
 
 mod auth;
@@ -389,6 +389,13 @@ fn current_model(configuration: &Value) -> Option<&str> {
         .filter(|id| crate::concrete_model(id))
 }
 
+fn thought_level(configuration: &Value) -> Option<&Value> {
+    configuration["configOptions"]
+        .as_array()?
+        .iter()
+        .find(|option| option["category"] == "thought_level" && option["type"] == "select")
+}
+
 pub fn advertised_models(configuration: &Value) -> Vec<super::ModelInfo> {
     fn choices(options: &Value, models: &mut Vec<super::ModelInfo>, current: Option<&str>) {
         for option in options.as_array().into_iter().flatten() {
@@ -433,6 +440,28 @@ pub fn advertised_models(configuration: &Value) -> Vec<super::ModelInfo> {
                 &mut models,
                 current_model(configuration),
             );
+        }
+        if let (Some(model), Some(effort)) = (
+            models
+                .iter_mut()
+                .find(|model| Some(model.id.as_str()) == current_model(configuration)),
+            thought_level(configuration),
+        ) {
+            fn levels(options: &Value, found: &mut Vec<OptionChoice>) {
+                for option in options.as_array().into_iter().flatten() {
+                    if option["options"].is_array() {
+                        levels(&option["options"], found);
+                    } else if let (Some(id), Some(name)) =
+                        (option["value"].as_str(), option["name"].as_str())
+                    {
+                        found.push(OptionChoice::new(id, name));
+                    }
+                }
+            }
+            let mut found = Vec::new();
+            levels(&effort["options"], &mut found);
+            model.default_reasoning_level = effort["currentValue"].as_str().map(str::to_owned);
+            model.reasoning_levels = Some(found);
         }
         return models;
     }
@@ -542,6 +571,34 @@ async fn run_turn(ctx: &mut Turn<'_>, definition: &Definition) -> Result<()> {
                 .client
                 .configure(ctx.events.as_ref(), id, model)
                 .await?;
+            ctx.events.session_changed(true);
+        }
+    }
+    if let Some(level) = ctx
+        .reasoning_level
+        .as_deref()
+        .filter(|level| apply_model && *level != super::options::REASONING_DEFAULT_ID)
+    {
+        let configuration = ctx
+            .events
+            .native_configuration()?
+            .ok_or_else(|| anyhow!("ACP session no longer exists"))?;
+        if let Some(effort) = thought_level(&configuration)
+            .filter(|effort| effort["currentValue"].as_str() != Some(level))
+        {
+            let id = effort["id"].as_str().ok_or_else(|| {
+                anyhow!("{} sent an effort option without an id", definition.name)
+            })?;
+            session
+                .client
+                .configure(ctx.events.as_ref(), id, level)
+                .await
+                .with_context(|| {
+                    format!(
+                        "{} could not switch to {level} effort. Pick another effort and send again.",
+                        definition.name
+                    )
+                })?;
             ctx.events.session_changed(true);
         }
     }

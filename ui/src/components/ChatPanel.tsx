@@ -983,6 +983,7 @@ export function ChatPanel({
   const activeHarness = sessionAcpHarness(nativeSession, catalogHarness);
   const acpOptions = nativeOptions(nativeSession?.nativeConfiguration, { model: m.model_picker_model(), mode: m.model_picker_mode() });
   const acpModel = acpOptions.find((option) => option.category === "model");
+  const acpEffort = acpOptions.find((option) => option.category === "thought_level");
   const acpMode = acpOptions.find((option) => option.category === "mode" && option.choices.some((choice) => choice.id === "plan"));
   const opts = activeHarness?.options;
   const planActivation = acpMode ? "command" : opts?.planActivation;
@@ -1059,7 +1060,7 @@ export function ChatPanel({
   const mentionPaths = useMemo(() => new Set(mentionPool.map((candidate) => candidate.path)), [mentionPool]);
   const activeMentionIdx = Math.min(mentionIdx, Math.max(0, mentionMatches.length - 1));
   useEffect(() => setMentionIdx(0), [mentionQuery]);
-  const composerSelection = deriveComposerSelection(acpModel && rawSelection ? { ...rawSelection, model: acpModel.currentValue } : rawSelection, activeHarness);
+  const composerSelection = deriveComposerSelection(acpModel && rawSelection ? { ...rawSelection, model: acpModel.currentValue, reasoningLevel: acpEffort?.currentValue ?? rawSelection.reasoningLevel } : rawSelection, activeHarness);
   const reasoning = reasoningFor(activeHarness, composerSelection?.model);
   const selectedModel = activeHarness?.models.find((model) => model.id === composerSelection?.model);
   const confirmedEmpty = !!activeHarness?.agentReady
@@ -1114,6 +1115,11 @@ export function ChatPanel({
     if (openSession?.harness.startsWith("acp:") && acpModel && next.model) {
       if (next.model !== acpModel.currentValue) invalidatePendingRetry();
       mutSetChatConfiguration.run(workspace, openSession, acpModel.id, next.model);
+      return;
+    }
+    if (openSession?.harness.startsWith("acp:") && acpEffort && next.reasoningLevel) {
+      if (next.reasoningLevel !== acpEffort.currentValue) invalidatePendingRetry();
+      mutSetChatConfiguration.run(workspace, openSession, acpEffort.id, next.reasoningLevel);
       return;
     }
     if (!composerSelection) return;
@@ -4238,7 +4244,7 @@ export function ChatPanel({
                   disabled={switchingAgent || lockAgentSettings}
                   openRequest={modelPickerRequest}
                   canNudge={!embedded && !contentInert && !lockAgentSettings}
-                  nativeOptions={openSession?.harness.startsWith("acp:") ? acpOptions.filter((option) => option.category !== "model") : []}
+                  nativeOptions={openSession?.harness.startsWith("acp:") ? acpOptions.filter((option) => option.category !== "model" && option !== acpEffort) : []}
                   onSelectNativeOption={(optionId, value) => {
                     if (!openSession) return;
                     mutSetChatConfiguration.run(workspace, openSession, optionId, value);

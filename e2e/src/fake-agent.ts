@@ -10,6 +10,15 @@ const reverse = new Map<string, (message: Message) => void>()
 let nextReverse = 0
 let turn: { abort: AbortController; onCancel?: 'exit' } | undefined
 const oneShots = new Set<string>()
+const efforts: Record<string, string[]> = { e2e: ['low', 'medium', 'high'], 'e2e-large': ['high', 'max'] }
+const chosen = { model: 'e2e', effort: 'medium' }
+
+function configOptions() {
+  return [
+    { id: 'model', name: 'Model', category: 'model', type: 'select', currentValue: chosen.model, options: [{ value: 'e2e', name: 'E2E Model' }, { value: 'e2e-large', name: 'E2E Large' }] },
+    { id: 'effort', name: 'Effort', category: 'thought_level', type: 'select', currentValue: chosen.effort, options: efforts[chosen.model]!.map((value) => ({ value, name: value[0]!.toUpperCase() + value.slice(1) })) },
+  ]
+}
 
 function send(message: Omit<Message, 'jsonrpc'>) {
   const line = JSON.stringify({ jsonrpc: '2.0', ...message })
@@ -109,7 +118,7 @@ async function start(request: Message) {
     if (hold) await fetch(`${control}/hold/${encodeURIComponent(hold)}`, { method: 'POST' })
   }
   const models = { currentModelId: 'e2e', availableModels: [{ modelId: 'e2e', name: 'E2E Model' }] }
-  send({ id: request.id, result: { sessionId, models } })
+  send({ id: request.id, result: process.argv[2] === 'efforts' ? { sessionId, configOptions: configOptions() } : { sessionId, models } })
 }
 
 function handle(message: Message) {
@@ -129,6 +138,12 @@ function handle(message: Message) {
     case 'session/load':
     case 'session/set_model':
       return send({ id: message.id, result: {} })
+    case 'session/set_config_option':
+      if (message.params.configId === 'model') {
+        chosen.model = message.params.value
+        if (!efforts[chosen.model]!.includes(chosen.effort)) chosen.effort = efforts[chosen.model]![0]!
+      } else chosen.effort = message.params.value
+      return send({ id: message.id, result: { configOptions: configOptions() } })
     case 'session/prompt':
       return void prompt(message)
     case 'session/cancel':
